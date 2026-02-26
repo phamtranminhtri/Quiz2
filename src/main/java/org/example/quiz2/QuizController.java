@@ -1,8 +1,13 @@
 package org.example.quiz2;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.ArrayList;
@@ -15,17 +20,34 @@ public class QuizController {
 
     public record QuizResult(boolean success, String feedback) {}
     public record UserAnswer(Set<Integer> answer) {}
-    public record RegistrationRequest(String email, String password) {}
+    public record RegistrationRequest(
+            @Email(message = "Invalid email") String email,
+            @Size(min = 5, message = "Password too short") String password
+    ) {}
+
 
 //    private final Map<Integer, Quiz> quizMap = new HashMap<>();
     private final QuizRepository quizRepository;
+    private final QuizUserRepository quizUserRepository;
+    private final PasswordEncoder passwordEncoder;
 
-    public QuizController(QuizRepository quizRepository) {
+    public QuizController(
+            QuizRepository quizRepository,
+            QuizUserRepository quizUserRepository,
+            PasswordEncoder passwordEncoder
+    ) {
         this.quizRepository = quizRepository;
+        this.quizUserRepository = quizUserRepository;
+        this.passwordEncoder = passwordEncoder;
     }
 
     @PostMapping("/api/quizzes")
-    public ResponseEntity<Quiz> postQuizzes(@Valid @RequestBody Quiz quiz) {
+    public ResponseEntity<Quiz> postQuizzes(
+            @Valid @RequestBody Quiz quiz,
+            @AuthenticationPrincipal UserDetails userDetails
+    ) {
+        QuizUser quizUser = quizUserRepository.findQuizUserByEmail(userDetails.getUsername()).get();
+        quiz.setOwner(quizUser);
         quizRepository.save(quiz);
         return new ResponseEntity<>(quiz, HttpStatus.OK);
     }
@@ -73,13 +95,36 @@ public class QuizController {
     }
 
     @PostMapping("/api/register")
-    public ResponseEntity<String> postRegister(@RequestBody RegistrationRequest registrationRequest) {
-        return null;
+    public ResponseEntity<String> postRegister(@Valid @RequestBody RegistrationRequest registrationRequest) {
+        if (quizUserRepository.findQuizUserByEmail(registrationRequest.email()).isPresent()) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Email taken!");
+        }
+
+        QuizUser user = new QuizUser();
+        user.setEmail(registrationRequest.email());
+        user.setPassword(passwordEncoder.encode(registrationRequest.password()));
+        quizUserRepository.save(user);
+
+        return ResponseEntity.status(HttpStatus.OK).body("Register Ok :D");
     }
 
     @DeleteMapping("/api/quizzes/{id}")
-    public ResponseEntity<String> deleteQuizzesId(@PathVariable int id) {
-        return null;
+    public ResponseEntity<String> deleteQuizzesId(
+            @PathVariable int id,
+            @AuthenticationPrincipal UserDetails userDetails
+    ) {
+        String email = userDetails.getUsername();
+        Optional<Quiz> quiz = quizRepository.findById(id);
+        if (quiz.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body("No quiz found");
+        }
+        if (!quiz.get().getOwner().getEmail().equals(email)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Not your quiz!");
+        }
+
+        quizRepository.delete(quiz.get());
+
+        return ResponseEntity.status(HttpStatus.NO_CONTENT).body("Deleted!");
     }
 
 }

@@ -1,5 +1,6 @@
 package org.example.quiz2;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotEmpty;
@@ -27,6 +28,19 @@ public class Quiz {
     @ElementCollection(fetch = FetchType.EAGER)
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private Set<Integer> answer;
+
+    @JsonIgnore
+    @ManyToOne
+    @JoinColumn(name = "owner_id")
+    private QuizUser owner;
+
+    public QuizUser getOwner() {
+        return owner;
+    }
+
+    public void setOwner(QuizUser owner) {
+        this.owner = owner;
+    }
 
     public Quiz() {}
 
