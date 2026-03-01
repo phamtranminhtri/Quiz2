@@ -3,6 +3,9 @@ package org.example.quiz2;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Size;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -10,6 +13,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -26,19 +30,21 @@ public class QuizController {
     ) {}
 
 
-//    private final Map<Integer, Quiz> quizMap = new HashMap<>();
     private final QuizRepository quizRepository;
     private final QuizUserRepository quizUserRepository;
     private final PasswordEncoder passwordEncoder;
+    private final SolvedQuizRepository solvedQuizRepository;
 
     public QuizController(
             QuizRepository quizRepository,
             QuizUserRepository quizUserRepository,
-            PasswordEncoder passwordEncoder
+            PasswordEncoder passwordEncoder,
+            SolvedQuizRepository solvedQuizRepository
     ) {
         this.quizRepository = quizRepository;
         this.quizUserRepository = quizUserRepository;
         this.passwordEncoder = passwordEncoder;
+        this.solvedQuizRepository = solvedQuizRepository;
     }
 
     @PostMapping("/api/quizzes")
@@ -62,17 +68,17 @@ public class QuizController {
     }
 
     @GetMapping("/api/quizzes")
-    public ResponseEntity<List<Quiz>> getQuizMap() {
-        Iterable<Quiz> quizIterable = quizRepository.findAll();
-        List<Quiz> quizList = new ArrayList<>();
-        quizIterable.forEach(quizList::add);
-        return new ResponseEntity<>(quizList, HttpStatus.OK);
+    public ResponseEntity<Page<Quiz>> getQuizMap(@RequestParam int page) {
+        PageRequest pageRequest = PageRequest.of(page, 10);
+        Page<Quiz> quizPage = quizRepository.findAll(pageRequest);
+        return new ResponseEntity<>(quizPage, HttpStatus.OK);
     }
 
     @PostMapping("/api/quizzes/{id}/solve")
     public ResponseEntity<QuizResult> postQuizzesIdSolve(
             @PathVariable int id,
-            @RequestBody UserAnswer userAnswer
+            @RequestBody UserAnswer userAnswer,
+            @AuthenticationPrincipal UserDetails userDetails
     ) {
         Optional<Quiz> quiz = quizRepository.findById(id);
         if (quiz.isEmpty()) {
@@ -83,6 +89,8 @@ public class QuizController {
         QuizResult result;
         if (userAnswer.answer().equals(quizAnswer)) {
             result = new QuizResult(true, "Congratulations, you're right!");
+            QuizUser quizUser = quizUserRepository.findQuizUserByEmail(userDetails.getUsername()).get();
+            solvedQuizRepository.save(new SolvedQuiz(LocalDateTime.now(), quizUser, quiz.get()));
         } else {
             result = new QuizResult(false, "Wrong answer! Please, try again.");
         }
@@ -125,6 +133,17 @@ public class QuizController {
         quizRepository.delete(quiz.get());
 
         return ResponseEntity.status(HttpStatus.NO_CONTENT).body("Deleted!");
+    }
+
+    @GetMapping("/api/quizzes/completed")
+    public ResponseEntity<Page<SolvedQuiz>> completed(
+            @RequestParam int page,
+            @AuthenticationPrincipal UserDetails userDetails
+    ) {
+        QuizUser quizUser = quizUserRepository.findQuizUserByEmail(userDetails.getUsername()).get();
+        PageRequest pageRequest = PageRequest.of(page, 10, Sort.by("completedAt"));
+        Page<SolvedQuiz> solvedQuizPage = solvedQuizRepository.findAllByQuizUser(quizUser, pageRequest);
+        return ResponseEntity.ok(solvedQuizPage);
     }
 
 }
